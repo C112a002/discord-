@@ -142,6 +142,10 @@ final class Log {
             self.lines.append(line)
             if self.lines.count > 3000 { self.lines.removeFirst(self.lines.count - 3000) }
             NotificationCenter.default.post(name: self.didChange, object: nil)
+    
+    func clear() {
+        DispatchQueue.main.async { self.lines.removeAll() }
+    }
         }
         print(line)
     }

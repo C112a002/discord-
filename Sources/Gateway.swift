@@ -10,6 +10,7 @@ final class Gateway {
     private var running = false
     private var seq: Int?
     private var connected = false
+    private var identified = false
     private var task: URLSessionWebSocketTask?
     private var wsSession: URLSession?
     private var wsDelegate: NetDelegate?
@@ -99,10 +100,16 @@ final class Gateway {
             let d = p["d"] as? [String: Any] ?? [:]
             let iv = (d["heartbeat_interval"] as? NSNumber)?.doubleValue ?? 41250
             startHeartbeat(iv / 1000.0)
+            // HELLO 之後一定要 IDENTIFY，否則連線永遠不會變 READY
+            if !identified {
+                stateText = "驗證中"
+                await identify(task: t)
+            }
         case 0:
             let name = p["t"] as? String ?? ""
             if name == "READY" {
                 connected = true
+                identified = true
                 stateText = status
                 await push(task: t)
                 startRotation()
@@ -113,8 +120,13 @@ final class Gateway {
         case 7:
             throw ApiError(status: 1000, msg: "reconnect")
         case 9:
+            identified = false
+            connected = false
             try await Task.sleep(nanoseconds: UInt64(Double.random(in: 1...3) * 1_000_000_000))
+            stateText = "驗證中"
             await identify(task: t)
+        case 11:
+            break
         default:
             break
         }
@@ -203,6 +215,7 @@ final class Gateway {
         hb?.cancel(); hb = nil
         rot?.cancel(); rot = nil
         connected = false
+        identified = false
         seq = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil

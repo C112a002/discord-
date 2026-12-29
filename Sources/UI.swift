@@ -469,8 +469,8 @@ final class LogVC: UIViewController {
     }
 
     @objc func clearAll() {
-        Log.shared.lines.removeAll()   // 清空只需下次 refresh 覆蓋
-        refresh()
+        Log.shared.clear()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.refresh() }
     }
 
     @objc func share(_ sender: UIBarButtonItem) {

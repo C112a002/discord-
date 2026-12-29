@@ -133,21 +133,48 @@ enum Nonce {
 final class Log {
     static let shared = Log()
     let didChange = Notification.Name("bulkops.log")
-    private(set) var lines: [String] = []
-    private let fmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
+
+    private let lock = NSLock()
+    private var store: [String] = []
+
+    private static let fmtLock = NSLock()
+    private static let fmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    var lines: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return store
+    }
+
+    private static func stamp() -> String {
+        fmtLock.lock(); defer { fmtLock.unlock() }
+        return fmt.string(from: Date())
+    }
 
     func write(_ s: String) {
-        let line = "[\(fmt.string(from: Date()))] \(s)"
-        DispatchQueue.main.async {
-            self.lines.append(line)
-            if self.lines.count > 3000 { self.lines.removeFirst(self.lines.count - 3000) }
-            NotificationCenter.default.post(name: self.didChange, object: nil)
-    
-    func clear() {
-        DispatchQueue.main.async { self.lines.removeAll() }
-    }
-        }
+        let line = "[\(Log.stamp())] \(s)"
+        lock.lock()
+        store.append(line)
+        if store.count > 3000 { store.removeFirst(store.count - 3000) }
+        lock.unlock()
         print(line)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            NotificationCenter.default.post(name: self.didChange, object: nil)
+        }
+    }
+
+    func clear() {
+        lock.lock()
+        store.removeAll()
+        lock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            NotificationCenter.default.post(name: self.didChange, object: nil)
+        }
     }
 }
 
@@ -175,11 +202,11 @@ enum Runner {
                 group.addTask {
                     await gate.wait()
                     await work(item, i)
+                    await gate.signal()
                     if delay.upperBound > 0 {
                         let d = Double.random(in: delay)
                         try? await Task.sleep(nanoseconds: UInt64(max(0, d) * 1_000_000_000))
                     }
-                    await gate.signal()
                 }
             }
         }

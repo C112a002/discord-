@@ -21,7 +21,7 @@ func lbl(_ t: String, _ size: CGFloat, _ weight: UIFont.Weight, _ color: UIColor
     return l
 }
 
-func primary(_ t: String, _ sel: Selector, _ target: Any) -> UIButton {
+func primaryButton(_ t: String, _ sel: Selector, _ target: Any) -> UIButton {
     var c = UIButton.Configuration.filled()
     c.title = t
     c.baseBackgroundColor = Skin.accent
@@ -33,7 +33,7 @@ func primary(_ t: String, _ sel: Selector, _ target: Any) -> UIButton {
     return b
 }
 
-func ghost(_ t: String, _ sel: Selector, _ target: Any) -> UIButton {
+func ghostButton(_ t: String, _ sel: Selector, _ target: Any) -> UIButton {
     var c = UIButton.Configuration.gray()
     c.title = t
     c.baseBackgroundColor = Skin.field
@@ -63,9 +63,14 @@ final class TabsVC: UITabBarController {
         l.tabBarItem = UITabBarItem(title: "日誌", image: UIImage(systemName: "terminal.fill"), tag: 2)
         viewControllers = [a, o, l]
         let bg = UIColor(white: 0.06, alpha: 1)
-        let tp = UITabBarAppearance(); tp.configureWithOpaqueBackground(); tp.backgroundColor = bg
-        tabBar.standardAppearance = tp; tabBar.scrollEdgeAppearance = tp
-        let np = UINavigationBarAppearance(); np.configureWithOpaqueBackground(); np.backgroundColor = bg
+        let tp = UITabBarAppearance()
+        tp.configureWithOpaqueBackground()
+        tp.backgroundColor = bg
+        tabBar.standardAppearance = tp
+        tabBar.scrollEdgeAppearance = tp
+        let np = UINavigationBarAppearance()
+        np.configureWithOpaqueBackground()
+        np.backgroundColor = bg
         np.titleTextAttributes = [.foregroundColor: UIColor.white]
         UINavigationBar.appearance().standardAppearance = np
         UINavigationBar.appearance().scrollEdgeAppearance = np
@@ -90,9 +95,11 @@ final class AccountCell: UITableViewCell {
         sub.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         sub.textColor = .secondaryLabel
         let st = UIStackView(arrangedSubviews: [name, sub])
-        st.axis = .vertical; st.spacing = 3
+        st.axis = .vertical
+        st.spacing = 3
         st.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(dot); contentView.addSubview(st)
+        contentView.addSubview(dot)
+        contentView.addSubview(st)
         NSLayoutConstraint.activate([
             dot.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             dot.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
@@ -121,6 +128,8 @@ final class AccountsVC: UIViewController, UITableViewDataSource, UITableViewDele
     private let table = UITableView(frame: .zero, style: .plain)
     private let summary = UILabel()
     private let emptyBox = UIStackView()
+    private var checking = false
+
     private var accs: [Account] { AccountStore.shared.accounts }
 
     override func viewDidLoad() {
@@ -201,7 +210,7 @@ final class AccountsVC: UIViewController, UITableViewDataSource, UITableViewDele
         steps.textAlignment = .center
         emptyBox.addArrangedSubview(steps)
 
-        let b = primary("貼上 token 新增", #selector(addTapped), self)
+        let b = primaryButton("貼上 token 新增", #selector(addTapped), self)
         b.widthAnchor.constraint(equalToConstant: 220).isActive = true
         emptyBox.addArrangedSubview(b)
 
@@ -243,9 +252,14 @@ final class AccountsVC: UIViewController, UITableViewDataSource, UITableViewDele
 
     @objc func checkAll() {
         let list = accs
-        guard !list.isEmpty else { return toast(self, "還沒有帳號") }
-        Task.detached { await Checker.run(list) { [weak self] in self?.refresh() } }
+        guard !list.isEmpty else { toast(self, "還沒有帳號"); return }
+        guard !checking else { toast(self, "正在檢查中"); return }
+        checking = true
         toast(self, "開始檢查 \(list.count) 個")
+        Task.detached {
+            await Checker.run(list) { [weak self] in self?.refresh() }
+            await MainActor.run { self.checking = false }
+        }
     }
 
     @objc func urlTapped() {
@@ -292,7 +306,7 @@ final class AccountsVC: UIViewController, UITableViewDataSource, UITableViewDele
     }
 }
 
-final class AddVC: UIViewController, UITextViewDelegate, UIDocumentPickerDelegate {
+final class AddVC: UIViewController, UIDocumentPickerDelegate {
     private let tv = UITextView()
     private let auto = UISwitch()
 
@@ -310,12 +324,11 @@ final class AddVC: UIViewController, UITextViewDelegate, UIDocumentPickerDelegat
         tv.textContainerInset = .init(top: 12, left: 10, bottom: 12, right: 10)
         tv.autocorrectionType = .no
         tv.autocapitalizationType = .none
-        tv.delegate = self
         tv.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tv)
 
-        let paste = ghost("貼上剪貼簿", #selector(pasteTapped), self)
-        let file = ghost("揀檔案", #selector(fileTapped), self)
+        let paste = ghostButton("貼上剪貼簿", #selector(pasteTapped), self)
+        let file = ghostButton("揀檔案", #selector(fileTapped), self)
         let row = UIStackView(arrangedSubviews: [paste, file])
         row.distribution = .fillEqually
         row.spacing = 10
@@ -377,7 +390,7 @@ final class AddVC: UIViewController, UITextViewDelegate, UIDocumentPickerDelegat
 
     @objc func commit() {
         let n = AccountStore.shared.importText(tv.text ?? "")
-        guard n > 0 else { return toast(self, "找不到有效的 token") }
+        guard n > 0 else { toast(self, "找不到有效的 token"); return }
         if auto.isOn {
             let fresh = AccountStore.shared.accounts.filter { $0.verified == nil }
             Task.detached { await Checker.run(fresh) }
@@ -395,6 +408,7 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
     private let progress = UILabel()
     private var actions: [UIButton] = []
     private var busy = false
+    private var advBox: UIView?
 
     private let inviteTV = UITextView()
     private var picked: [Data] = []
@@ -468,7 +482,7 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
         sync()
     }
 
-    private func card(_ title: String, _ hint: String) -> UIStackView {
+    private func cardBox(_ title: String, _ hint: String) -> (UIView, UIStackView) {
         let box = UIView()
         box.backgroundColor = Skin.card
         box.layer.cornerRadius = 16
@@ -486,11 +500,11 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
         s.addArrangedSubview(lbl(title, 17, .heavy, .white))
         s.addArrangedSubview(lbl(hint, 12, .regular, .secondaryLabel))
         stack.addArrangedSubview(box)
-        return s
+        return (box, s)
     }
 
     private func buildIdle() {
-        let s = card("保持上線", "讓所有帳號掛在線上，狀態可隨機輪換")
+        let (_, s) = cardBox("保持上線", "讓所有帳號掛在線上，狀態可隨機輪換")
         statusSeg.selectedSegmentIndex = 0
         statusSeg.selectedSegmentTintColor = Skin.accent
         s.addArrangedSubview(statusSeg)
@@ -499,34 +513,32 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
         s.addArrangedSubview(customTF)
         s.addArrangedSubview(actTF)
         rotate.isOn = true
-        let r = UIStackView(arrangedSubviews: [lbl("隨機切換狀態", 13, .regular, .white), UIView(), rotate])
-        s.addArrangedSubview(r)
-        let on = primary("全部上線", #selector(idleStart), self)
-        let off = ghost("全部下線", #selector(idleStop), self)
+        s.addArrangedSubview(UIStackView(arrangedSubviews: [lbl("隨機切換狀態", 13, .regular, .white), UIView(), rotate]))
+        let on = primaryButton("全部上線", #selector(idleStart), self)
+        let off = ghostButton("全部下線", #selector(idleStop), self)
         let row = UIStackView(arrangedSubviews: [on, off])
         row.spacing = 8
         row.distribution = .fillEqually
         s.addArrangedSubview(row)
-        actions += [on, off]
+        actions.append(on)
     }
 
     private func buildAvatar() {
-        let s = card("換頭像", "隨機分配已選圖片，可同時改顯示名")
+        let (_, s) = cardBox("換頭像", "隨機分配已選圖片，可同時改顯示名")
         imgLabel.text = "未選圖片"
         imgLabel.font = .systemFont(ofSize: 12)
         imgLabel.textColor = .secondaryLabel
-        let pick = ghost("選圖片（可多選）", #selector(pickImages), self)
-        s.addArrangedSubview(pick)
+        s.addArrangedSubview(ghostButton("選圖片（可多選）", #selector(pickImages), self))
         s.addArrangedSubview(imgLabel)
         rename.isOn = true
         s.addArrangedSubview(UIStackView(arrangedSubviews: [lbl("同時改顯示名", 13, .regular, .white), UIView(), rename]))
-        let go = primary("開始換頭像", #selector(avatarTapped), self)
+        let go = primaryButton("開始換頭像", #selector(avatarTapped), self)
         s.addArrangedSubview(go)
         actions.append(go)
     }
 
     private func buildJoin() {
-        let s = card("加入伺服器", "每行一個邀請碼或 discord.gg 連結，會輪流分配給帳號")
+        let (_, s) = cardBox("加入伺服器", "每行一個邀請碼或 discord.gg 連結，會輪流分配給帳號")
         inviteTV.backgroundColor = Skin.field
         inviteTV.textColor = .white
         inviteTV.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
@@ -535,40 +547,32 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
         inviteTV.autocapitalizationType = .none
         inviteTV.heightAnchor.constraint(equalToConstant: 78).isActive = true
         s.addArrangedSubview(inviteTV)
-        let go = primary("開始加入", #selector(joinTapped), self)
+        let go = primaryButton("開始加入", #selector(joinTapped), self)
         s.addArrangedSubview(go)
         actions.append(go)
     }
 
     private func buildAdvanced() {
-        let s = card("進階", "數字越小越慢但越安全")
-        slider(joinGap, 0, 15, 3, joinGapL, "間隔")
-        s.addArrangedSubview(sliderRow("每位間隔", joinGap, joinGapL))
-        slider(joinConc, 1, 20, 3, joinConcL, "併發")
-        s.addArrangedSubview(sliderRow("同時進行", joinConc, joinConcL))
-        slider(imgConc, 1, 15, 2, imgConcL, "併發")
-        s.addArrangedSubview(sliderRow("頭像併發", imgConc, imgConcL))
-        s.isHidden = true
-        advanced = s
+        let (box, s) = cardBox("進階", "數字越小越慢但越安全")
+        s.addArrangedSubview(sliderRow("每位間隔", joinGap, joinGapL, 0, 15, 3))
+        s.addArrangedSubview(sliderRow("同時進行", joinConc, joinConcL, 1, 20, 3))
+        s.addArrangedSubview(sliderRow("頭像併發", imgConc, imgConcL, 1, 15, 2))
+        box.isHidden = true
+        advBox = box
     }
 
-    private var advanced: UIStackView?
-
-    private func slider(_ sl: UISlider, _ lo: Float, _ hi: Float, _ v: Float, _ l: UILabel, _ unit: String) {
+    private func sliderRow(_ title: String, _ sl: UISlider, _ l: UILabel,
+                           _ lo: Float, _ hi: Float, _ v: Float) -> UIStackView {
         sl.minimumValue = lo
         sl.maximumValue = hi
         sl.value = v
         sl.addTarget(self, action: #selector(sliderMoved), for: .valueChanged)
+        sl.widthAnchor.constraint(equalToConstant: 110).isActive = true
         l.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
         l.textColor = Skin.accent
-    }
-
-    private func sliderRow(_ title: String, _ sl: UISlider, _ l: UILabel) -> UIStackView {
-        let v = UIStackView(arrangedSubviews: [lbl(title, 13, .regular, .white), UIView(), l])
-        v.addArrangedSubview(sl)
-        sl.widthAnchor.constraint(equalToConstant: 110).isActive = true
-        sliderMoved()
-        return v
+        let row = UIStackView(arrangedSubviews: [lbl(title, 13, .regular, .white), UIView(), l, sl])
+        row.spacing = 8
+        return row
     }
 
     private func style(_ tf: UITextField, _ ph: String) {
@@ -584,10 +588,7 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
         tf.heightAnchor.constraint(equalToConstant: 42).isActive = true
     }
 
-    @objc func toggleAdv() {
-        guard let a = advanced else { return }
-        a.isHidden.toggle()
-    }
+    @objc func toggleAdv() { advBox?.isHidden.toggle() }
 
     @objc func closeKeyboard() { view.endEditing(true) }
 
@@ -600,8 +601,11 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
     private func sync() {
         let n = AccountStore.shared.count
         ready.text = n == 0 ? "先去「帳號」分頁新增帳號" : "\(n) 個帳號 · 有效 \(AccountStore.shared.verifiedCount) 個"
-        let off = busy || n == 0
-        actions.forEach { $0.isEnabled = !off; $0.alpha = off ? 0.5 : 1 }
+        let locked = busy || n == 0
+        for b in actions {
+            b.isEnabled = !locked
+            b.alpha = locked ? 0.5 : 1
+        }
     }
 
     private func setBusy(_ v: Bool, _ msg: String) {
@@ -610,7 +614,7 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
         sync()
     }
 
-    private func idleSettings() {
+    private func applyIdleSettings() {
         let m = IdleManager.shared
         m.status = ["online", "idle", "dnd"][max(0, statusSeg.selectedSegmentIndex)]
         m.customText = customTF.text ?? ""
@@ -619,10 +623,9 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
     }
 
     @objc func idleStart() {
-        guard !busy else { return }
         let list = AccountStore.shared.accounts
-        guard !list.isEmpty else { return toast(self, "先新增帳號") }
-        idleSettings()
+        guard !list.isEmpty else { toast(self, "先新增帳號"); return }
+        applyIdleSettings()
         IdleManager.shared.start(list)
         IdleAudio.shared.start()
         IdleAudio.shared.refresh()
@@ -667,14 +670,15 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
 
     @objc func avatarTapped() {
         guard !busy else { return }
-        guard !picked.isEmpty else { return toast(self, "先選圖片") }
+        guard !picked.isEmpty else { toast(self, "先選圖片"); return }
         let list = AccountStore.shared.accounts
-        guard !list.isEmpty else { return toast(self, "先新增帳號") }
+        guard !list.isEmpty else { toast(self, "先新增帳號"); return }
 
         let imgs = picked
         let doRename = rename.isOn
         let conc = max(1, Int(imgConc.value))
-        let ok = Counter(), bad = Counter()
+        let ok = Counter()
+        let bad = Counter()
         setBusy(true, "換頭像中…")
         Log.shared.write("換頭像開始: \(list.count) 帳號 / \(imgs.count) 圖")
 
@@ -690,10 +694,11 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
                     await bad.inc()
                     Log.shared.write("✗ 頭像 \(acc.label): \(error.localizedDescription)")
                 }
-                let d = await ok.n + (await bad.n)
-                await MainActor.run { self.progress.text = "進度 \(d)/\(list.count)" }
+                let done = await ok.n + await bad.n
+                await MainActor.run { self.progress.text = "進度 \(done)/\(list.count)" }
             }
-            let a = await ok.n, b = await bad.n
+            let a = await ok.n
+            let b = await bad.n
             Log.shared.write("換頭像完成: 成功 \(a) / 失敗 \(b)")
             await MainActor.run { self.setBusy(false, "完成：成功 \(a)，失敗 \(b)") }
         }
@@ -703,13 +708,14 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
         guard !busy else { return }
         let codes = (inviteTV.text ?? "").components(separatedBy: .whitespacesAndNewlines)
             .map { JoinOp.code($0) }.filter { !$0.isEmpty }
-        guard !codes.isEmpty else { return toast(self, "先貼邀請碼") }
+        guard !codes.isEmpty else { toast(self, "先貼邀請碼"); return }
         let list = AccountStore.shared.accounts
-        guard !list.isEmpty else { return toast(self, "先新增帳號") }
+        guard !list.isEmpty else { toast(self, "先新增帳號"); return }
 
         let conc = max(1, Int(joinConc.value))
         let gap = Double(joinGap.value)
-        let ok = Counter(), bad = Counter()
+        let ok = Counter()
+        let bad = Counter()
         setBusy(true, "入群中…")
         Log.shared.write("入群開始: \(list.count) 個帳號 / \(codes.count) 個邀請")
 
@@ -724,10 +730,11 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
                     await bad.inc()
                     Log.shared.write("✗ 入群 \(acc.label) → \(c): \(error.localizedDescription)")
                 }
-                let d = await ok.n + (await bad.n)
-                await MainActor.run { self.progress.text = "進度 \(d)/\(list.count)" }
+                let done = await ok.n + await bad.n
+                await MainActor.run { self.progress.text = "進度 \(done)/\(list.count)" }
             }
-            let a = await ok.n, b = await bad.n
+            let a = await ok.n
+            let b = await bad.n
             Log.shared.write("入群完成: 成功 \(a) / 失敗 \(b)")
             await MainActor.run { self.setBusy(false, "完成：成功 \(a)，失敗 \(b)") }
         }

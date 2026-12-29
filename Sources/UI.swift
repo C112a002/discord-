@@ -2,6 +2,55 @@ import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
 
+enum Skin {
+    static let bg = UIColor(white: 0.04, alpha: 1)
+    static let card = UIColor(white: 0.10, alpha: 1)
+    static let field = UIColor(white: 0.16, alpha: 1)
+    static let accent = UIColor(red: 0.98, green: 0.20, blue: 0.30, alpha: 1)
+    static let good = UIColor(red: 0.24, green: 0.80, blue: 0.45, alpha: 1)
+    static let bad = UIColor(red: 0.95, green: 0.36, blue: 0.36, alpha: 1)
+    static let dim = UIColor(white: 0.42, alpha: 1)
+}
+
+func lbl(_ t: String, _ size: CGFloat, _ weight: UIFont.Weight, _ color: UIColor = .label) -> UILabel {
+    let l = UILabel()
+    l.text = t
+    l.font = .systemFont(ofSize: size, weight: weight)
+    l.textColor = color
+    l.numberOfLines = 0
+    return l
+}
+
+func primary(_ t: String, _ sel: Selector, _ target: Any) -> UIButton {
+    var c = UIButton.Configuration.filled()
+    c.title = t
+    c.baseBackgroundColor = Skin.accent
+    c.baseForegroundColor = .white
+    c.cornerStyle = .large
+    c.contentInsets = .init(top: 13, leading: 14, bottom: 13, trailing: 14)
+    let b = UIButton(configuration: c)
+    b.addTarget(target, action: sel, for: .touchUpInside)
+    return b
+}
+
+func ghost(_ t: String, _ sel: Selector, _ target: Any) -> UIButton {
+    var c = UIButton.Configuration.gray()
+    c.title = t
+    c.baseBackgroundColor = Skin.field
+    c.baseForegroundColor = .white
+    c.cornerStyle = .large
+    c.contentInsets = .init(top: 11, leading: 12, bottom: 11, trailing: 12)
+    let b = UIButton(configuration: c)
+    b.addTarget(target, action: sel, for: .touchUpInside)
+    return b
+}
+
+func toast(_ vc: UIViewController, _ s: String) {
+    let a = UIAlertController(title: nil, message: s, preferredStyle: .alert)
+    vc.present(a, animated: true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { a.dismiss(animated: true) }
+}
+
 final class TabsVC: UITabBarController {
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -23,22 +72,88 @@ final class TabsVC: UITabBarController {
     }
 }
 
+// MARK: - 帳號
+
+final class AccountCell: UITableViewCell {
+    private let dot = UIView()
+    private let name = UILabel()
+    private let sub = UILabel()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = Skin.card
+        selectionStyle = .none
+        dot.layer.cornerRadius = 5
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        name.font = .systemFont(ofSize: 14, weight: .semibold)
+        name.textColor = .white
+        sub.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        sub.textColor = .secondaryLabel
+        let st = UIStackView(arrangedSubviews: [name, sub])
+        st.axis = .vertical; st.spacing = 3
+        st.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(dot); contentView.addSubview(st)
+        NSLayoutConstraint.activate([
+            dot.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            dot.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            dot.widthAnchor.constraint(equalToConstant: 10),
+            dot.heightAnchor.constraint(equalToConstant: 10),
+            st.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 12),
+            st.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -16),
+            st.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func bind(_ a: Account) {
+        name.text = a.username ?? "未命名帳號"
+        sub.text = "••••" + String(a.token.suffix(6)) + (a.proxy.map { "  ·  \($0)" } ?? "")
+        switch a.verified {
+        case true?: dot.backgroundColor = Skin.good
+        case false?: dot.backgroundColor = Skin.bad
+        default: dot.backgroundColor = Skin.dim
+        }
+    }
+}
+
 final class AccountsVC: UIViewController, UITableViewDataSource, UITableViewDelegate {
-    private let table = UITableView(frame: .zero, style: .insetGrouped)
+    private let table = UITableView(frame: .zero, style: .plain)
+    private let summary = UILabel()
+    private let emptyBox = UIStackView()
     private var accs: [Account] { AccountStore.shared.accounts }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(white: 0.04, alpha: 1)
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "匯入", style: .done, target: self, action: #selector(importTapped))
-        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "清空", style: .plain, target: self, action: #selector(clearTapped))
-        table.dataSource = self; table.delegate = self
-        table.register(UITableViewCell.self, forCellReuseIdentifier: "c")
+        title = "帳號"
+        view.backgroundColor = Skin.bg
+
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "新增", style: .done,
+                                                            target: self, action: #selector(addTapped))
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            image: UIImage(systemName: "ellipsis.circle"), menu: menu())
+
+        summary.font = .systemFont(ofSize: 12, weight: .medium)
+        summary.textColor = .secondaryLabel
+        summary.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(summary)
+
+        table.dataSource = self
+        table.delegate = self
+        table.register(AccountCell.self, forCellReuseIdentifier: "c")
         table.backgroundColor = .clear
+        table.rowHeight = 62
+        table.separatorColor = UIColor(white: 0.18, alpha: 1)
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
+
+        buildEmpty()
+
         NSLayoutConstraint.activate([
-            table.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            summary.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
+            summary.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            summary.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
+            table.topAnchor.constraint(equalTo: summary.bottomAnchor, constant: 8),
             table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -47,75 +162,198 @@ final class AccountsVC: UIViewController, UITableViewDataSource, UITableViewDele
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        title = "帳號 \(accs.count)"
+        refresh()
+    }
+
+    private func menu() -> UIMenu {
+        UIMenu(children: [
+            UIAction(title: "檢查全部", image: UIImage(systemName: "checkmark.shield")) { [weak self] _ in
+                self?.checkAll()
+            },
+            UIAction(title: "從網址匯入", image: UIImage(systemName: "link")) { [weak self] _ in
+                self?.urlTapped()
+            },
+            UIAction(title: "清空", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                self?.clearTapped()
+            }
+        ])
+    }
+
+    private func buildEmpty() {
+        emptyBox.axis = .vertical
+        emptyBox.spacing = 14
+        emptyBox.alignment = .center
+        emptyBox.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(emptyBox)
+
+        let icon = UIImageView(image: UIImage(systemName: "person.badge.plus"))
+        icon.tintColor = Skin.accent
+        icon.contentMode = .scaleAspectFit
+        icon.heightAnchor.constraint(equalToConstant: 54).isActive = true
+        emptyBox.addArrangedSubview(icon)
+        emptyBox.addArrangedSubview(lbl("先加入一個帳號", 21, .bold, .white))
+
+        let steps = lbl("""
+        1. 用電腦瀏覽器登入 Discord
+        2. F12 → Network → 複製 authorization
+        3. 回來這裡貼上，其他都不用填
+        """, 13, .regular, .secondaryLabel)
+        steps.textAlignment = .center
+        emptyBox.addArrangedSubview(steps)
+
+        let b = primary("貼上 token 新增", #selector(addTapped), self)
+        b.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        emptyBox.addArrangedSubview(b)
+
+        NSLayoutConstraint.activate([
+            emptyBox.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            emptyBox.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -50),
+            emptyBox.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 30),
+            emptyBox.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -30)
+        ])
+    }
+
+    private func refresh() {
         table.reloadData()
+        let n = accs.count
+        summary.text = n == 0 ? "" : "共 \(n) 個 · 已驗證 \(AccountStore.shared.verifiedCount) 個"
+        emptyBox.isHidden = n > 0
+        table.isHidden = n == 0
     }
 
     func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { accs.count }
 
     func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
-        let c = tv.dequeueReusableCell(withIdentifier: "c", for: ip)
-        let a = accs[ip.row]
-        var cfg = UIListContentConfiguration.subtitleCell()
-        cfg.text = "\(ip.row + 1). \(a.username ?? "-")  \(a.email ?? "")"
-        cfg.secondaryText = "\(a.userId ?? "?")  ·  \(a.proxy ?? "direct")"
-        cfg.textProperties.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
-        cfg.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        cfg.secondaryTextProperties.color = .secondaryLabel
-        c.contentConfiguration = cfg
-        c.selectionStyle = .none
-        c.backgroundColor = UIColor(white: 0.09, alpha: 1)
+        let c = tv.dequeueReusableCell(withIdentifier: "c", for: ip) as! AccountCell
+        c.bind(accs[ip.row])
         return c
     }
 
-    @objc func importTapped() { navigationController?.pushViewController(ImportVC(), animated: true) }
+    func tableView(_ tv: UITableView, trailingSwipeActionsConfigurationForRowAt ip: IndexPath) -> UISwipeActionsConfiguration? {
+        let a = accs[ip.row]
+        let del = UIContextualAction(style: .destructive, title: "移除") { [weak self] _, _, done in
+            AccountStore.shared.remove(a.id)
+            self?.refresh()
+            done(true)
+        }
+        return UISwipeActionsConfiguration(actions: [del])
+    }
+
+    @objc func addTapped() { navigationController?.pushViewController(AddVC(), animated: true) }
+
+    @objc func checkAll() {
+        let list = accs
+        guard !list.isEmpty else { return toast(self, "還沒有帳號") }
+        Task.detached { await Checker.run(list) { [weak self] in self?.refresh() } }
+        toast(self, "開始檢查 \(list.count) 個")
+    }
+
+    @objc func urlTapped() {
+        let al = UIAlertController(title: "從網址匯入", message: "貼上 jsonl 網址", preferredStyle: .alert)
+        al.addTextField {
+            $0.placeholder = "https://.../accounts.jsonl"
+            $0.autocapitalizationType = .none
+            $0.autocorrectionType = .no
+        }
+        al.addAction(UIAlertAction(title: "取消", style: .cancel))
+        al.addAction(UIAlertAction(title: "匯入", style: .default) { [weak self] _ in
+            guard let self = self,
+                  let s = al.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let u = URL(string: s), u.scheme?.hasPrefix("http") == true else { return }
+            Task { @MainActor in
+                do {
+                    var req = URLRequest(url: u)
+                    req.timeoutInterval = 30
+                    req.cachePolicy = .reloadIgnoringLocalCacheData
+                    let (data, resp) = try await URLSession.shared.data(for: req)
+                    guard (resp as? HTTPURLResponse)?.statusCode ?? 0 == 200 else {
+                        throw ApiError(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, msg: "下載失敗")
+                    }
+                    let n = AccountStore.shared.importText(String(data: data, encoding: .utf8) ?? "")
+                    self.refresh()
+                    toast(self, "匯入 \(n) 個")
+                } catch {
+                    toast(self, "失敗：\(error.localizedDescription)")
+                }
+            }
+        })
+        present(al, animated: true)
+    }
 
     @objc func clearTapped() {
-        let al = UIAlertController(title: "清空 App 內帳號？", message: "原始 jsonl 檔不受影響", preferredStyle: .alert)
+        guard !accs.isEmpty else { return }
+        let al = UIAlertController(title: "清空 App 內帳號？", message: "原始檔案不受影響", preferredStyle: .alert)
         al.addAction(UIAlertAction(title: "取消", style: .cancel))
-        al.addAction(UIAlertAction(title: "清空", style: .destructive) { _ in
+        al.addAction(UIAlertAction(title: "清空", style: .destructive) { [weak self] _ in
             AccountStore.shared.clear()
-            self.table.reloadData()
-            self.title = "帳號 0"
+            self?.refresh()
         })
         present(al, animated: true)
     }
 }
 
-final class ImportVC: UIViewController, UIDocumentPickerDelegate {
+final class AddVC: UIViewController, UITextViewDelegate, UIDocumentPickerDelegate {
     private let tv = UITextView()
+    private let auto = UISwitch()
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "匯入 jsonl"
-        view.backgroundColor = UIColor(white: 0.04, alpha: 1)
-        tv.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
-        tv.textColor = .label
-        tv.backgroundColor = UIColor(white: 0.1, alpha: 1)
-        tv.layer.cornerRadius = 12
+        title = "新增帳號"
+        view.backgroundColor = Skin.bg
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "加入", style: .done,
+                                                            target: self, action: #selector(commit))
+
+        tv.backgroundColor = Skin.card
+        tv.textColor = .white
+        tv.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        tv.layer.cornerRadius = 14
+        tv.textContainerInset = .init(top: 12, left: 10, bottom: 12, right: 10)
         tv.autocorrectionType = .no
         tv.autocapitalizationType = .none
+        tv.delegate = self
         tv.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(tv)
 
-        let paste = UIButton(type: .system); paste.setTitle("貼上剪貼簿", for: .normal)
-        paste.addTarget(self, action: #selector(pasteTapped), for: .touchUpInside)
-        let file = UIButton(type: .system); file.setTitle("揀檔案", for: .normal)
-        file.addTarget(self, action: #selector(fileTapped), for: .touchUpInside)
-        let go = UIButton(type: .system); go.setTitle("匯入", for: .normal)
-        go.addTarget(self, action: #selector(doImport), for: .touchUpInside)
-        let bar = UIStackView(arrangedSubviews: [paste, file, UIView(), go])
-        bar.axis = .horizontal; bar.spacing = 20
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(bar); view.addSubview(tv)
+        let paste = ghost("貼上剪貼簿", #selector(pasteTapped), self)
+        let file = ghost("揀檔案", #selector(fileTapped), self)
+        let row = UIStackView(arrangedSubviews: [paste, file])
+        row.distribution = .fillEqually
+        row.spacing = 10
+        row.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(row)
+
+        let hint = lbl("每行一個 token，或 email:密碼:token，也可以直接貼整份 jsonl。重複的會自動覆蓋。",
+                       12, .regular, .secondaryLabel)
+        hint.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hint)
+
+        auto.isOn = true
+        let autoRow = UIStackView(arrangedSubviews: [lbl("加入後自動檢查", 13, .regular, .white), UIView(), auto])
+        autoRow.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(autoRow)
+
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            tv.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 8),
+            row.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
+            row.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            hint.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 10),
+            hint.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            hint.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
+            tv.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 10),
             tv.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             tv.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            tv.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8)
+            tv.heightAnchor.constraint(greaterThanOrEqualToConstant: 220),
+            autoRow.topAnchor.constraint(equalTo: tv.bottomAnchor, constant: 12),
+            autoRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            autoRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
+            autoRow.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10)
         ])
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard (tv.text ?? "").isEmpty, let s = UIPasteboard.general.string, !s.isEmpty else { return }
+        if s.contains(".") && s.count > 50 { tv.text = s }
     }
 
     @objc func pasteTapped() { tv.text = UIPasteboard.general.string ?? "" }
@@ -137,217 +375,265 @@ final class ImportVC: UIViewController, UIDocumentPickerDelegate {
         }
     }
 
-    @objc func doImport() {
+    @objc func commit() {
         let n = AccountStore.shared.importText(tv.text ?? "")
-        let al = UIAlertController(title: "匯入 \(n) 個",
-                                   message: "目前共 \(AccountStore.shared.accounts.count) 個帳號",
-                                   preferredStyle: .alert)
-        al.addAction(UIAlertAction(title: "好", style: .default) { _ in
-            self.navigationController?.popViewController(animated: true)
-        })
-        present(al, animated: true)
+        guard n > 0 else { return toast(self, "找不到有效的 token") }
+        if auto.isOn {
+            let fresh = AccountStore.shared.accounts.filter { $0.verified == nil }
+            Task.detached { await Checker.run(fresh) }
+        }
+        navigationController?.popViewController(animated: true)
     }
 }
+
+// MARK: - 操作
 
 final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
     private let scroll = UIScrollView()
     private let stack = UIStackView()
+    private let ready = UILabel()
+    private let progress = UILabel()
+    private var actions: [UIButton] = []
+    private var busy = false
 
     private let inviteTV = UITextView()
-    private let joinDelay = UIStepper()
-    private let joinDelayLabel = UILabel()
-    private let joinConc = UIStepper()
-    private let joinConcLabel = UILabel()
-
-    private var pickedImages: [Data] = []
+    private var picked: [Data] = []
     private let imgLabel = UILabel()
-    private let renameSwitch = UISwitch()
-    private let imgConc = UIStepper()
-    private let imgConcLabel = UILabel()
-
-    private let statusSeg = UISegmentedControl(items: ["online", "idle", "dnd"])
+    private let rename = UISwitch()
+    private let statusSeg = UISegmentedControl(items: ["上線", "閒置", "勿擾"])
     private let customTF = UITextField()
     private let actTF = UITextField()
-    private let rotSwitch = UISwitch()
+    private let rotate = UISwitch()
+
+    private let joinGap = UISlider()
+    private let joinConc = UISlider()
+    private let imgConc = UISlider()
+    private let joinGapL = UILabel()
+    private let joinConcL = UILabel()
+    private let imgConcL = UILabel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "批次操作"
-        view.backgroundColor = UIColor(white: 0.04, alpha: 1)
+        title = "操作"
+        view.backgroundColor = Skin.bg
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "進階", style: .plain,
+                                                            target: self, action: #selector(toggleAdv))
+
+        ready.font = .systemFont(ofSize: 12, weight: .medium)
+        ready.textColor = .secondaryLabel
+        ready.translatesAutoresizingMaskIntoConstraints = false
+        progress.font = .systemFont(ofSize: 12, weight: .medium)
+        progress.textColor = Skin.accent
+        progress.translatesAutoresizingMaskIntoConstraints = false
+
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
+        view.addSubview(ready)
+        view.addSubview(progress)
+
         stack.axis = .vertical
-        stack.spacing = 10
+        stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
+
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            ready.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
+            ready.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            ready.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -18),
+            progress.topAnchor.constraint(equalTo: ready.bottomAnchor, constant: 3),
+            progress.leadingAnchor.constraint(equalTo: ready.leadingAnchor),
+            progress.trailingAnchor.constraint(equalTo: ready.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: progress.bottomAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 14),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 4),
             stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16),
             stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -30)
         ])
+
         let tap = UITapGestureRecognizer(target: self, action: #selector(closeKeyboard))
         tap.cancelsTouchesInView = false
         scroll.addGestureRecognizer(tap)
-        buildJoin()
-        buildAvatar()
+
         buildIdle()
+        buildAvatar()
+        buildJoin()
+        buildAdvanced()
     }
 
-    // MARK: builders
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        sync()
+    }
 
-    private func header(_ t: String) -> UILabel {
-        let l = UILabel(); l.text = t
-        l.font = .systemFont(ofSize: 19, weight: .heavy); l.textColor = .white
-        return l
-    }
-    private func hint(_ t: String) -> UILabel {
-        let l = UILabel(); l.text = t; l.numberOfLines = 0
-        l.font = .systemFont(ofSize: 12); l.textColor = .secondaryLabel
-        return l
-    }
-    private func spacer(_ h: CGFloat) -> UIView {
-        let v = UIView(); v.heightAnchor.constraint(equalToConstant: h).isActive = true; return v
-    }
-    private func row(_ title: String, _ control: UIView, _ value: UILabel) -> UIView {
-        let l = UILabel(); l.text = title
-        l.font = .systemFont(ofSize: 14); l.textColor = .label
-        value.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
-        value.textColor = .systemTeal
-        let s = UIStackView(arrangedSubviews: [l, control, value])
-        s.axis = .horizontal; s.spacing = 10; s.alignment = .center
+    private func card(_ title: String, _ hint: String) -> UIStackView {
+        let box = UIView()
+        box.backgroundColor = Skin.card
+        box.layer.cornerRadius = 16
+        let s = UIStackView()
+        s.axis = .vertical
+        s.spacing = 10
+        s.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(s)
+        NSLayoutConstraint.activate([
+            s.topAnchor.constraint(equalTo: box.topAnchor, constant: 14),
+            s.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14),
+            s.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
+            s.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -14)
+        ])
+        s.addArrangedSubview(lbl(title, 17, .heavy, .white))
+        s.addArrangedSubview(lbl(hint, 12, .regular, .secondaryLabel))
+        stack.addArrangedSubview(box)
         return s
     }
-    private func button(_ title: String, _ sel: Selector) -> UIButton {
-        var cfg = UIButton.Configuration.filled()
-        cfg.title = title
-        cfg.baseBackgroundColor = UIColor(red: 0.98, green: 0.20, blue: 0.30, alpha: 1)
-        cfg.cornerStyle = .large
-        cfg.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
-        let b = UIButton(configuration: cfg)
-        b.addTarget(self, action: sel, for: .touchUpInside)
-        return b
+
+    private func buildIdle() {
+        let s = card("保持上線", "讓所有帳號掛在線上，狀態可隨機輪換")
+        statusSeg.selectedSegmentIndex = 0
+        statusSeg.selectedSegmentTintColor = Skin.accent
+        s.addArrangedSubview(statusSeg)
+        style(customTF, "自訂狀態文字（可留空）")
+        style(actTF, "活動名 Playing: xxx（可留空）")
+        s.addArrangedSubview(customTF)
+        s.addArrangedSubview(actTF)
+        rotate.isOn = true
+        let r = UIStackView(arrangedSubviews: [lbl("隨機切換狀態", 13, .regular, .white), UIView(), rotate])
+        s.addArrangedSubview(r)
+        let on = primary("全部上線", #selector(idleStart), self)
+        let off = ghost("全部下線", #selector(idleStop), self)
+        let row = UIStackView(arrangedSubviews: [on, off])
+        row.spacing = 8
+        row.distribution = .fillEqually
+        s.addArrangedSubview(row)
+        actions += [on, off]
+    }
+
+    private func buildAvatar() {
+        let s = card("換頭像", "隨機分配已選圖片，可同時改顯示名")
+        imgLabel.text = "未選圖片"
+        imgLabel.font = .systemFont(ofSize: 12)
+        imgLabel.textColor = .secondaryLabel
+        let pick = ghost("選圖片（可多選）", #selector(pickImages), self)
+        s.addArrangedSubview(pick)
+        s.addArrangedSubview(imgLabel)
+        rename.isOn = true
+        s.addArrangedSubview(UIStackView(arrangedSubviews: [lbl("同時改顯示名", 13, .regular, .white), UIView(), rename]))
+        let go = primary("開始換頭像", #selector(avatarTapped), self)
+        s.addArrangedSubview(go)
+        actions.append(go)
     }
 
     private func buildJoin() {
-        stack.addArrangedSubview(header("① 大量入群"))
-        inviteTV.backgroundColor = UIColor(white: 0.1, alpha: 1)
-        inviteTV.textColor = .label
+        let s = card("加入伺服器", "每行一個邀請碼或 discord.gg 連結，會輪流分配給帳號")
+        inviteTV.backgroundColor = Skin.field
+        inviteTV.textColor = .white
         inviteTV.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         inviteTV.layer.cornerRadius = 10
         inviteTV.autocorrectionType = .no
         inviteTV.autocapitalizationType = .none
-        inviteTV.heightAnchor.constraint(equalToConstant: 84).isActive = true
-        stack.addArrangedSubview(inviteTV)
-        stack.addArrangedSubview(hint("每行一個邀請碼或 discord.gg/xxx；多個會輪流分給帳號"))
-        joinDelay.minimumValue = 0; joinDelay.maximumValue = 15; joinDelay.stepValue = 0.5; joinDelay.value = 2
-        joinDelay.addTarget(self, action: #selector(stepChanged), for: .valueChanged)
-        joinDelayLabel.text = "每位間隔 2.0s"
-        joinConc.minimumValue = 1; joinConc.maximumValue = 30; joinConc.stepValue = 1; joinConc.value = 4
-        joinConc.addTarget(self, action: #selector(stepChanged), for: .valueChanged)
-        joinConcLabel.text = "併發 4"
-        stack.addArrangedSubview(row("每位間隔", joinDelay, joinDelayLabel))
-        stack.addArrangedSubview(row("同時進行", joinConc, joinConcLabel))
-        stack.addArrangedSubview(button("開始入群", #selector(joinTapped)))
+        inviteTV.heightAnchor.constraint(equalToConstant: 78).isActive = true
+        s.addArrangedSubview(inviteTV)
+        let go = primary("開始加入", #selector(joinTapped), self)
+        s.addArrangedSubview(go)
+        actions.append(go)
     }
 
-    private func buildAvatar() {
-        stack.addArrangedSubview(spacer(12))
-        stack.addArrangedSubview(header("② 批次換頭像"))
-        imgLabel.text = "未選圖片"; imgLabel.font = .systemFont(ofSize: 13); imgLabel.textColor = .secondaryLabel
-        stack.addArrangedSubview(button("選圖片（可多選）", #selector(pickImages)))
-        stack.addArrangedSubview(imgLabel)
-        renameSwitch.isOn = true
-        stack.addArrangedSubview(row("同時改顯示名", renameSwitch, UILabel()))
-        imgConc.minimumValue = 1; imgConc.maximumValue = 20; imgConc.stepValue = 1; imgConc.value = 3
-        imgConc.addTarget(self, action: #selector(stepChanged), for: .valueChanged)
-        imgConcLabel.text = "併發 3"
-        stack.addArrangedSubview(row("同時進行", imgConc, imgConcLabel))
-        stack.addArrangedSubview(button("開始換頭像", #selector(avatarTapped)))
+    private func buildAdvanced() {
+        let s = card("進階", "數字越小越慢但越安全")
+        slider(joinGap, 0, 15, 3, joinGapL, "間隔")
+        s.addArrangedSubview(sliderRow("每位間隔", joinGap, joinGapL))
+        slider(joinConc, 1, 20, 3, joinConcL, "併發")
+        s.addArrangedSubview(sliderRow("同時進行", joinConc, joinConcL))
+        slider(imgConc, 1, 15, 2, imgConcL, "併發")
+        s.addArrangedSubview(sliderRow("頭像併發", imgConc, imgConcL))
+        s.isHidden = true
+        advanced = s
     }
 
-    private func buildIdle() {
-        stack.addArrangedSubview(spacer(12))
-        stack.addArrangedSubview(header("③ 掛機（Gateway 常駐）"))
-        statusSeg.selectedSegmentIndex = 0
-        statusSeg.selectedSegmentTintColor = UIColor(red: 0.98, green: 0.20, blue: 0.30, alpha: 1)
-        statusSeg.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
-        stack.addArrangedSubview(statusSeg)
-        styleTF(customTF, "自訂狀態文字（可留空）")
-        styleTF(actTF, "活動名 Playing: xxx（可留空）")
-        stack.addArrangedSubview(customTF)
-        stack.addArrangedSubview(actTF)
-        rotSwitch.isOn = true
-        stack.addArrangedSubview(row("隨機切 online/idle/dnd", rotSwitch, UILabel()))
-        let h = UIStackView(arrangedSubviews: [button("全部上線", #selector(idleStart)),
-                                               button("全部下線", #selector(idleStop)),
-                                               button("套用狀態", #selector(idleApply))])
-        h.axis = .horizontal; h.spacing = 8; h.distribution = .fillEqually
-        stack.addArrangedSubview(h)
-        stack.addArrangedSubview(hint("上線時會開一條靜音音訊保住 App，切去背景都唔會斷（狀態欄會有播放圖示）。令牌失效／被鎖嘅帳號會自動停喺重連循環。"))
+    private var advanced: UIStackView?
+
+    private func slider(_ sl: UISlider, _ lo: Float, _ hi: Float, _ v: Float, _ l: UILabel, _ unit: String) {
+        sl.minimumValue = lo
+        sl.maximumValue = hi
+        sl.value = v
+        sl.addTarget(self, action: #selector(sliderMoved), for: .valueChanged)
+        l.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+        l.textColor = Skin.accent
     }
 
-    private func styleTF(_ tf: UITextField, _ ph: String) {
+    private func sliderRow(_ title: String, _ sl: UISlider, _ l: UILabel) -> UIStackView {
+        let v = UIStackView(arrangedSubviews: [lbl(title, 13, .regular, .white), UIView(), l])
+        v.addArrangedSubview(sl)
+        sl.widthAnchor.constraint(equalToConstant: 110).isActive = true
+        sliderMoved()
+        return v
+    }
+
+    private func style(_ tf: UITextField, _ ph: String) {
         tf.placeholder = ph
-        tf.backgroundColor = UIColor(white: 0.1, alpha: 1)
-        tf.textColor = .label
+        tf.backgroundColor = Skin.field
+        tf.textColor = .white
         tf.font = .systemFont(ofSize: 14)
         tf.layer.cornerRadius = 10
         tf.autocorrectionType = .no
         tf.autocapitalizationType = .none
         tf.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
         tf.leftViewMode = .always
-        tf.translatesAutoresizingMaskIntoConstraints = false
         tf.heightAnchor.constraint(equalToConstant: 42).isActive = true
+    }
+
+    @objc func toggleAdv() {
+        guard let a = advanced else { return }
+        a.isHidden.toggle()
     }
 
     @objc func closeKeyboard() { view.endEditing(true) }
 
-    @objc func stepChanged() {
-        joinDelayLabel.text = String(format: "每位間隔 %.1fs", joinDelay.value)
-        joinConcLabel.text = "併發 \(Int(joinConc.value))"
-        imgConcLabel.text = "併發 \(Int(imgConc.value))"
+    @objc func sliderMoved() {
+        joinGapL.text = String(format: "%.1fs", joinGap.value)
+        joinConcL.text = "\(Int(joinConc.value))"
+        imgConcL.text = "\(Int(imgConc.value))"
     }
 
-    private func toast(_ s: String) {
-        let a = UIAlertController(title: nil, message: s, preferredStyle: .alert)
-        present(a, animated: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { a.dismiss(animated: true) }
+    private func sync() {
+        let n = AccountStore.shared.count
+        ready.text = n == 0 ? "先去「帳號」分頁新增帳號" : "\(n) 個帳號 · 有效 \(AccountStore.shared.verifiedCount) 個"
+        let off = busy || n == 0
+        actions.forEach { $0.isEnabled = !off; $0.alpha = off ? 0.5 : 1 }
     }
 
-    // MARK: 入群
+    private func setBusy(_ v: Bool, _ msg: String) {
+        busy = v
+        progress.text = msg
+        sync()
+    }
 
-    @objc func joinTapped() {
-        let raw = (inviteTV.text ?? "").components(separatedBy: .whitespacesAndNewlines)
-        let codes = raw.map { JoinOp.code($0) }.filter { !$0.isEmpty }
-        guard !codes.isEmpty else { toast("先貼邀請碼"); return }
+    private func idleSettings() {
+        let m = IdleManager.shared
+        m.status = ["online", "idle", "dnd"][max(0, statusSeg.selectedSegmentIndex)]
+        m.customText = customTF.text ?? ""
+        m.activity = actTF.text ?? ""
+        m.rotate = rotate.isOn
+    }
+
+    @objc func idleStart() {
+        guard !busy else { return }
         let list = AccountStore.shared.accounts
-        guard !list.isEmpty else { toast("先去「帳號」頁匯入 jsonl"); return }
-        let conc = max(1, Int(joinConc.value))
-        let gap = joinDelay.value
-        let ok = Counter(), bad = Counter()
-        Log.shared.write("入群開始: \(list.count) 個帳號 / \(codes.count) 個邀請")
-        Task.detached {
-            await Runner.run(list, concurrency: conc, delay: 0...gap) { acc, i in
-                let c = codes[i % codes.count]
-                do {
-                    let gid = try await JoinOp.run(acc: acc, invite: c)
-                    await ok.inc()
-                    Log.shared.write("✓ 入群 \(acc.label) → \(c) guild=\(gid)")
-                } catch {
-                    await bad.inc()
-                    Log.shared.write("✗ 入群 \(acc.label) → \(c): \(error.localizedDescription)")
-                }
-            }
-            Log.shared.write("入群完成: 成功 \(await ok.n) / 失敗 \(await bad.n)")
-        }
+        guard !list.isEmpty else { return toast(self, "先新增帳號") }
+        idleSettings()
+        IdleManager.shared.start(list)
+        IdleAudio.shared.start()
+        IdleAudio.shared.refresh()
+        setBusy(false, "已開始掛機 \(list.count) 條")
     }
 
-    // MARK: 頭像
+    @objc func idleStop() {
+        IdleManager.shared.stopAll()
+        IdleAudio.shared.stop()
+        setBusy(false, "已全部下線")
+    }
 
     @objc func pickImages() {
         var cfg = PHPickerConfiguration()
@@ -374,20 +660,24 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
             }
         }
         group.notify(queue: .main) {
-            self.pickedImages = out
-            self.imgLabel.text = "已選 \(out.count) 張（已轉 256×256 jpeg）"
+            self.picked = out
+            self.imgLabel.text = out.isEmpty ? "未選圖片" : "已選 \(out.count) 張"
         }
     }
 
     @objc func avatarTapped() {
-        let imgs = pickedImages
-        guard !imgs.isEmpty else { toast("先選圖片"); return }
+        guard !busy else { return }
+        guard !picked.isEmpty else { return toast(self, "先選圖片") }
         let list = AccountStore.shared.accounts
-        guard !list.isEmpty else { toast("先去「帳號」頁匯入 jsonl"); return }
+        guard !list.isEmpty else { return toast(self, "先新增帳號") }
+
+        let imgs = picked
+        let doRename = rename.isOn
         let conc = max(1, Int(imgConc.value))
-        let doRename = renameSwitch.isOn
         let ok = Counter(), bad = Counter()
+        setBusy(true, "換頭像中…")
         Log.shared.write("換頭像開始: \(list.count) 帳號 / \(imgs.count) 圖")
+
         Task.detached {
             await Runner.run(list, concurrency: conc, delay: 0.4...1.2) { acc, _ in
                 guard let jpeg = imgs.randomElement() else { return }
@@ -395,45 +685,56 @@ final class OpsVC: UIViewController, PHPickerViewControllerDelegate {
                 do {
                     let u = try await AvatarOp.apply(acc: acc, jpeg: jpeg, globalName: name)
                     await ok.inc()
-                    Log.shared.write("✓ 頭像 \(acc.label) → \(u)\(name.map { " (" + $0 + ")" } ?? "")")
+                    Log.shared.write("✓ 頭像 \(acc.label) → \(u)")
                 } catch {
                     await bad.inc()
                     Log.shared.write("✗ 頭像 \(acc.label): \(error.localizedDescription)")
                 }
+                let d = await ok.n + (await bad.n)
+                await MainActor.run { self.progress.text = "進度 \(d)/\(list.count)" }
             }
-            Log.shared.write("換頭像完成: 成功 \(await ok.n) / 失敗 \(await bad.n)")
+            let a = await ok.n, b = await bad.n
+            Log.shared.write("換頭像完成: 成功 \(a) / 失敗 \(b)")
+            await MainActor.run { self.setBusy(false, "完成：成功 \(a)，失敗 \(b)") }
         }
     }
 
-    // MARK: 掛機
-
-    @objc func idleStart() {
+    @objc func joinTapped() {
+        guard !busy else { return }
+        let codes = (inviteTV.text ?? "").components(separatedBy: .whitespacesAndNewlines)
+            .map { JoinOp.code($0) }.filter { !$0.isEmpty }
+        guard !codes.isEmpty else { return toast(self, "先貼邀請碼") }
         let list = AccountStore.shared.accounts
-        guard !list.isEmpty else { toast("先去「帳號」頁匯入 jsonl"); return }
-        let m = IdleManager.shared
-        m.status = ["online", "idle", "dnd"][max(0, statusSeg.selectedSegmentIndex)]
-        m.customText = customTF.text ?? ""
-        m.activity = actTF.text ?? ""
-        m.rotate = rotSwitch.isOn
-        m.start(list)
-        IdleAudio.shared.start()
-        IdleAudio.shared.refresh()
-    }
+        guard !list.isEmpty else { return toast(self, "先新增帳號") }
 
-    @objc func idleStop() {
-        IdleManager.shared.stopAll()
-        IdleAudio.shared.stop()
-    }
+        let conc = max(1, Int(joinConc.value))
+        let gap = Double(joinGap.value)
+        let ok = Counter(), bad = Counter()
+        setBusy(true, "入群中…")
+        Log.shared.write("入群開始: \(list.count) 個帳號 / \(codes.count) 個邀請")
 
-    @objc func idleApply() {
-        let m = IdleManager.shared
-        m.status = ["online", "idle", "dnd"][max(0, statusSeg.selectedSegmentIndex)]
-        m.customText = customTF.text ?? ""
-        m.activity = actTF.text ?? ""
-        m.rotate = rotSwitch.isOn
-        m.applySettings()
+        Task.detached {
+            await Runner.run(list, concurrency: conc, delay: 0...gap) { acc, i in
+                let c = codes[i % codes.count]
+                do {
+                    let gid = try await JoinOp.run(acc: acc, invite: c)
+                    await ok.inc()
+                    Log.shared.write("✓ 入群 \(acc.label) → \(c) guild=\(gid)")
+                } catch {
+                    await bad.inc()
+                    Log.shared.write("✗ 入群 \(acc.label) → \(c): \(error.localizedDescription)")
+                }
+                let d = await ok.n + (await bad.n)
+                await MainActor.run { self.progress.text = "進度 \(d)/\(list.count)" }
+            }
+            let a = await ok.n, b = await bad.n
+            Log.shared.write("入群完成: 成功 \(a) / 失敗 \(b)")
+            await MainActor.run { self.setBusy(false, "完成：成功 \(a)，失敗 \(b)") }
+        }
     }
 }
+
+// MARK: - 日誌
 
 final class LogVC: UIViewController {
     private let tv = UITextView()
@@ -441,13 +742,13 @@ final class LogVC: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "日誌"
-        view.backgroundColor = UIColor(white: 0.04, alpha: 1)
+        view.backgroundColor = Skin.bg
         tv.isEditable = false
         tv.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         tv.textColor = UIColor(white: 0.88, alpha: 1)
-        tv.backgroundColor = UIColor(white: 0.08, alpha: 1)
-        tv.layer.cornerRadius = 10
-        tv.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        tv.backgroundColor = Skin.card
+        tv.layer.cornerRadius = 12
+        tv.textContainerInset = .init(top: 10, left: 8, bottom: 10, right: 8)
         tv.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tv)
         NSLayoutConstraint.activate([
@@ -456,9 +757,14 @@ final class LogVC: UIViewController {
             tv.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
             tv.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8)
         ])
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "清空", style: .plain, target: self, action: #selector(clearAll))
-        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "分享", style: .plain, target: self, action: #selector(share))
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: Log.shared.didChange, object: nil)
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "清空", style: .plain,
+                                                            target: self, action: #selector(clearAll))
+        navigationItem.leftBarButtonItems = [
+            UIBarButtonItem(title: "分享", style: .plain, target: self, action: #selector(share)),
+            UIBarButtonItem(title: "複製", style: .plain, target: self, action: #selector(copyAll))
+        ]
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh),
+                                               name: Log.shared.didChange, object: nil)
         refresh()
     }
 
@@ -473,7 +779,12 @@ final class LogVC: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.refresh() }
     }
 
-    @objc func share(_ sender: UIBarButtonItem) {
+    @objc func copyAll() {
+        UIPasteboard.general.string = tv.text ?? ""
+        toast(self, "已複製")
+    }
+
+    @objc func share() {
         let vc = UIActivityViewController(activityItems: [tv.text ?? ""], applicationActivities: nil)
         present(vc, animated: true)
     }
